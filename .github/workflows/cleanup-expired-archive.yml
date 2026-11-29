@@ -57,6 +57,14 @@ jobs:
             fi
           done < <(find . -mindepth 1 -maxdepth 1 ! -path './.git' ! -path './keep' -printf '%P\n')
 
+          # 检测：保留下来的内容和当前工作区是否一致
+          # 先排除 keep 目录，再比对
+          if diff -r --exclude='.git' --exclude='keep' . "$TMP_KEEP" >/dev/null 2>&1; then
+            echo "✅ 无过期内容需要清理，仓库无变化，跳过提交与推送"
+            rm -rf "$TMP_KEEP"
+            exit 0
+          fi
+
           git checkout --orphan temp_branch
           git rm -rf . || true
 
