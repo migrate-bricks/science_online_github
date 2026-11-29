@@ -27,38 +27,40 @@ jobs:
           set -euo pipefail
           now=$(date +%s)
           expire=$(( EXPIRE_MIN * 60 ))
+          echo "now=$now , expire threshold = ${expire}s"
 
-          # 临时目录存放未过期内容
           TMP_KEEP="$PWD/keep"
           mkdir -p "$TMP_KEEP"
 
           while IFS= read -r item; do
             [[ -z "$item" ]] && continue
+            echo "==== checking item: $item ===="
             ts=$(git log -1 --format=%ct -- "$item")
-            [[ -z "$ts" ]] && continue
+            if [[ -z "$ts" ]]; then
+              echo "  -> no git log for this item, skip"
+              continue
+            fi
             age=$(( now - ts ))
+            echo "  ts=$ts age=${age}s"
             if (( age >= expire )); then
-              echo "丢弃过期：$item（${age}s）"
+              echo "  => DROP expired $item"
             else
-              echo "保留未过期：$item"
+              echo "  => KEEP $item"
               cp -r "$item" "$TMP_KEEP/"
             fi
           done < <(find . -mindepth 1 -maxdepth 1 ! -path './.git' -printf '%P\n')
 
-          # 没有任何需要保留的内容 → 直接退出，不重建不推送
-          if [[ -z $(ls -A "$TMP_KEEP") ]]; then
+          # 更可靠判断：TMP_KEEP 是否有内容
+          if ! find "$TMP_KEEP" -mindepth 1 -print -quit | grep -q .; then
             echo "全部项目均已过期，无内容需要保留，跳过重建与推送"
             exit 0
           fi
 
-          # 切换到orphan空分支
           git checkout --orphan temp_branch
-
           if [[ -n $(ls -A) ]]; then
             git rm -rf .
           fi
 
-          # 放回保留文件
           cp -r "$TMP_KEEP"/* .
           rm -rf "$TMP_KEEP"
 
