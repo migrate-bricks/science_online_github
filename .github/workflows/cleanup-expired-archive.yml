@@ -11,7 +11,7 @@ env:
   OWNER: migrate-bricks
   REPO: archive-store
   BRANCH: main
-  EXPIRE_MIN: 10080 # 7天
+  EXPIRE_DAYS: 7 # 直接配置天数
 
 jobs:
   cleanup:
@@ -29,8 +29,8 @@ jobs:
         run: |
           set -euo pipefail
           now=$(date +%s)
-          expire=$(( EXPIRE_MIN * 60 ))
-          echo "now=$now , expire threshold = ${expire}s"
+          expire=$(( EXPIRE_DAYS * 86400 )) # 一天 = 86400 秒
+          echo "now=$now , expire threshold = ${expire}s (${EXPIRE_DAYS}天)"
 
           TMP_KEEP="$PWD/keep"
           mkdir -p "$TMP_KEEP"
@@ -58,10 +58,7 @@ jobs:
           done < <(find . -mindepth 1 -maxdepth 1 ! -path './.git' ! -path './keep' -printf '%P\n')
 
           git checkout --orphan temp_branch
-          # 修复：空分支时跳过 git rm
-          if [ "$(ls -A .)" ]; then
-            git rm -rf . || true
-          fi
+          git rm -rf . || true
 
           # 把筛选出来【不过期的文件】放回工作区
           if find "$TMP_KEEP" -mindepth 1 -print -quit | grep -q .; then
@@ -75,7 +72,7 @@ jobs:
           git config user.name "GitHub Action Bot"
           git config user.email "action@github.com"
           git add -A
-          git commit --allow-empty -m "Auto rebuild: keep items younger than ${EXPIRE_MIN}min"
+          git commit --allow-empty -m "Auto rebuild: keep items younger than ${EXPIRE_DAYS} days"
 
           git branch -D "${BRANCH}" || true
           git branch -m "${BRANCH}"
