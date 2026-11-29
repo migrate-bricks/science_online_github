@@ -57,10 +57,10 @@ jobs:
             fi
           done < <(find . -mindepth 1 -maxdepth 1 ! -path './.git' ! -path './keep' -printf '%P\n')
 
-          # 切orphan全新空分支
           git checkout --orphan temp_branch
-          if [[ -n $(ls -A) ]]; then
-            git rm -rf .
+          # 修复：空分支时跳过 git rm
+          if [ "$(ls -A .)" ]; then
+            git rm -rf . || true
           fi
 
           # 把筛选出来【不过期的文件】放回工作区
