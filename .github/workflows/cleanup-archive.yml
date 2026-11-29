@@ -1,0 +1,72 @@
+name: Cleanup Expired Archive
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+env:
+  OWNER: migrate-bricks
+  REPO: archive-store
+  BRANCH: main
+  EXPIRE_MIN: 30
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout archive-store main
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.OWNER }}/${{ env.REPO }}
+          ref: ${{ env.BRANCH }}
+          token: ${{ secrets.API_GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - name: Filter non-expired items and rebuild orphan
+        run: |
+          set -euo pipefail
+          now=$(date +%s)
+          expire=$(( EXPIRE_MIN * 60 ))
+
+          # 临时目录存放未过期内容
+          TMP_KEEP="$PWD/keep"
+          mkdir -p "$TMP_KEEP"
+
+          while IFS= read -r item; do
+            [[ -z "$item" ]] && continue
+            ts=$(git log -1 --format=%ct -- "$item")
+            [[ -z "$ts" ]] && continue
+            age=$(( now - ts ))
+            if (( age >= expire )); then
+              echo "丢弃过期：$item（${age}s）"
+            else
+              echo "保留未过期：$item"
+              cp -r "$item" "$TMP_KEEP/"
+            fi
+          done < <(find . -mindepth 1 -maxdepth 1 ! -path './.git' -printf '%P\n')
+
+          # 没有任何需要保留的内容 → 直接退出，不重建不推送
+          if [[ -z $(ls -A "$TMP_KEEP") ]]; then
+            echo "全部项目均已过期，无内容需要保留，跳过重建与推送"
+            exit 0
+          fi
+
+          # 切换到orphan空分支
+          git checkout --orphan temp_branch
+
+          if [[ -n $(ls -A) ]]; then
+            git rm -rf .
+          fi
+
+          # 放回保留文件
+          cp -r "$TMP_KEEP"/* .
+          rm -rf "$TMP_KEEP"
+
+          git config user.name "GitHub Action Bot"
+          git config user.email "action@github.com"
+          git add -A
+          git commit -m "Auto rebuild: keep items younger than ${EXPIRE_MIN}min"
+
+          git branch -D "${BRANCH}" || true
+          git branch -m "${BRANCH}"
+          git push -f origin "${BRANCH}"
