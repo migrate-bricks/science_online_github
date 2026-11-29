@@ -32,17 +32,20 @@ jobs:
           TMP_KEEP="$PWD/keep"
           mkdir -p "$TMP_KEEP"
 
-          # 重点：增加 ! -path './keep' 排除临时目录
+          # 遍历仓库顶层文件，排除 .git 和临时keep目录
           while IFS= read -r item; do
             [[ -z "$item" ]] && continue
             echo "==== checking item: $item ===="
+
             ts=$(git log -1 --format=%ct -- "$item")
             if [[ -z "$ts" ]]; then
               echo "  -> no git log for this item, skip"
               continue
             fi
+
             age=$(( now - ts ))
             echo "  ts=$ts age=${age}s"
+
             if (( age >= expire )); then
               echo "  => DROP expired $item"
             else
@@ -51,24 +54,25 @@ jobs:
             fi
           done < <(find . -mindepth 1 -maxdepth 1 ! -path './.git' ! -path './keep' -printf '%P\n')
 
-          # 更可靠判断：TMP_KEEP 是否有内容
-          if ! find "$TMP_KEEP" -mindepth 1 -print -quit | grep -q .; then
-            echo "全部项目均已过期，无内容需要保留，跳过重建与推送"
-            exit 0
-          fi
-
+          # 切orphan全新空分支
           git checkout --orphan temp_branch
           if [[ -n $(ls -A) ]]; then
             git rm -rf .
           fi
 
-          cp -r "$TMP_KEEP"/* .
+          # 把筛选出来【不过期的文件】放回工作区
+          if find "$TMP_KEEP" -mindepth 1 -print -quit | grep -q .; then
+            echo "✅ 存在未过期文件，将保留这些文件"
+            cp -r "$TMP_KEEP"/* .
+          else
+            echo "⚠️ 全部内容均已过期，重建为空分支"
+          fi
           rm -rf "$TMP_KEEP"
 
           git config user.name "GitHub Action Bot"
           git config user.email "action@github.com"
           git add -A
-          git commit -m "Auto rebuild: keep items younger than ${EXPIRE_MIN}min"
+          git commit --allow-empty -m "Auto rebuild: keep items younger than ${EXPIRE_MIN}min"
 
           git branch -D "${BRANCH}" || true
           git branch -m "${BRANCH}"
