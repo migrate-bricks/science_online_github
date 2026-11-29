@@ -1,14 +1,17 @@
 name: Cleanup Expired Archive
 on:
+  push:
+    branches: [main, master]
   schedule:
-    - cron: '*/10 * * * *'
+    # 每天北京时间 00:30 执行（UTC 16:30）
+    - cron: '30 16 * * *'
   workflow_dispatch:
 
 env:
   OWNER: migrate-bricks
   REPO: archive-store
   BRANCH: main
-  EXPIRE_MIN: 30
+  EXPIRE_MIN: 10080 # 7天
 
 jobs:
   cleanup:
